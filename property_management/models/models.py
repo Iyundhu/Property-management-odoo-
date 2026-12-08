@@ -1,23 +1,5 @@
-# from odoo import models, fields, api
-
-
-# class property_management(models.Model):
-#     _name = 'property_management.property_management'
-#     _description = 'property_management.property_management'
-
-#     name = fields.Char()
-#     value = fields.Integer()
-#     value2 = fields.Float(compute="_value_pc", store=True)
-#     description = fields.Text()
-#
-#     @api.depends('value')
-#     def _value_pc(self):
-#         for record in self:
-#             record.value2 = float(record.value) / 100
-
-
-
-from odoo import models, fields
+from odoo import models, fields, api
+from odoo.exceptions import ValidationError
 
 
 class PropertyBuilding(models.Model):
@@ -32,6 +14,25 @@ class PropertyBuilding(models.Model):
         ('commercial', 'Commercial Building'),
     ], string='Property Type', default='apartment', required=True)
     unit_ids = fields.One2many('property.unit', 'building_id', string='Rental Units')
+
+    # Computed Summary Fields
+    total_units = fields.Integer(string='Total Units', compute='_compute_building_metrics')
+    available_units = fields.Integer(string='Available Units', compute='_compute_building_metrics')
+    occupancy_rate = fields.Float(string='Occupancy Rate (%)', compute='_compute_building_metrics')
+    total_monthly_revenue = fields.Float(string='Monthly Revenue', compute='_compute_building_metrics')
+
+    @api.depends('unit_ids.status', 'unit_ids.monthly_rent')
+    def _compute_building_metrics(self):
+        for building in self:
+            units = building.unit_ids
+            total = len(units)
+            occupied_units = units.filtered(lambda u: u.status == 'occupied')
+            available = len(units.filtered(lambda u: u.status == 'available'))
+
+            building.total_units = total
+            building.available_units = available
+            building.occupancy_rate = (len(occupied_units) / total * 100.0) if total > 0 else 0.0
+            building.total_monthly_revenue = sum(occupied_units.mapped('monthly_rent'))
 
 
 class PropertyUnit(models.Model):
@@ -49,3 +50,22 @@ class PropertyUnit(models.Model):
     ], string='Status', default='available', required=True)
     tenant_id = fields.Many2one('res.partner', string='Current Tenant')
 
+    @api.onchange('tenant_id')
+    def _onchange_tenant_id(self):
+        if self.tenant_id:
+            if self.status != 'maintenance':
+                self.status = 'occupied'
+        elif self.status == 'occupied':
+            self.status = 'available'
+
+    @api.constrains('monthly_rent')
+    def _check_monthly_rent(self):
+        for unit in self:
+            if unit.monthly_rent <= 0:
+                raise ValidationError('Monthly rent must be greater than zero.')
+
+    @api.constrains('status', 'tenant_id')
+    def _check_maintenance_tenant(self):
+        for unit in self:
+            if unit.status == 'maintenance' and unit.tenant_id:
+                raise ValidationError('You cannot assign a tenant to a unit that is Under Maintenance.')
