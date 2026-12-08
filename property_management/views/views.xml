@@ -8,6 +8,10 @@
                 <field name="name"/>
                 <field name="property_type"/>
                 <field name="address"/>
+                <field name="total_units"/>
+                <field name="available_units"/>
+                <field name="occupancy_rate" widget="progressbar"/>
+                <field name="total_monthly_revenue" sum="Total Monthly Revenue"/>
             </list>
         </field>
     </record>
@@ -24,21 +28,31 @@
                         </h1>
                     </div>
                     <group>
-                        <group>
+                        <group string="Building Details">
                             <field name="property_type"/>
-                        </group>
-                        <group>
                             <field name="address"/>
+                        </group>
+                        <group string="Occupancy &amp; Financials">
+                            <field name="total_units"/>
+                            <field name="available_units"/>
+                            <field name="occupancy_rate" widget="progressbar"/>
+                            <field name="total_monthly_revenue"/>
                         </group>
                     </group>
                     <notebook>
                         <page string="Rental Units">
                             <field name="unit_ids">
-                                <list editable="bottom">
+                                <list editable="bottom"
+                                      decoration-success="status == 'available'"
+                                      decoration-info="status == 'occupied'"
+                                      decoration-warning="status == 'maintenance'">
                                     <field name="name"/>
                                     <field name="bedrooms"/>
                                     <field name="monthly_rent"/>
-                                    <field name="status"/>
+                                    <field name="status" widget="badge"
+                                           decoration-success="status == 'available'"
+                                           decoration-info="status == 'occupied'"
+                                           decoration-warning="status == 'maintenance'"/>
                                     <field name="tenant_id"/>
                                 </list>
                             </field>
@@ -54,12 +68,18 @@
         <field name="name">property.unit.list</field>
         <field name="model">property.unit</field>
         <field name="arch" type="xml">
-            <list string="Rental Units">
+            <list string="Rental Units"
+                  decoration-success="status == 'available'"
+                  decoration-info="status == 'occupied'"
+                  decoration-warning="status == 'maintenance'">
                 <field name="name"/>
                 <field name="building_id"/>
                 <field name="bedrooms"/>
-                <field name="monthly_rent"/>
-                <field name="status"/>
+                <field name="monthly_rent" sum="Total Rent"/>
+                <field name="status" widget="badge"
+                       decoration-success="status == 'available'"
+                       decoration-info="status == 'occupied'"
+                       decoration-warning="status == 'maintenance'"/>
                 <field name="tenant_id"/>
             </list>
         </field>
