@@ -49,6 +49,7 @@ class PropertyUnit(models.Model):
         ('maintenance', 'Under Maintenance'),
     ], string='Status', default='available', required=True)
     tenant_id = fields.Many2one('res.partner', string='Current Tenant')
+    lease_ids = fields.One2many('property.lease', 'unit_id', string='Lease History')
 
     @api.onchange('tenant_id')
     def _onchange_tenant_id(self):
@@ -69,3 +70,90 @@ class PropertyUnit(models.Model):
         for unit in self:
             if unit.status == 'maintenance' and unit.tenant_id:
                 raise ValidationError('You cannot assign a tenant to a unit that is Under Maintenance.')
+
+
+class PropertyLease(models.Model):
+    _name = 'property.lease'
+    _description = 'Tenancy / Lease Agreement'
+
+    name = fields.Char(string='Lease Reference', required=True, default='New Lease')
+    unit_id = fields.Many2one('property.unit', string='Rental Unit', required=True, ondelete='restrict')
+    building_id = fields.Many2one(
+        'property.building',
+        string='Building',
+        related='unit_id.building_id',
+        store=True,
+        readonly=True,
+    )
+    tenant_id = fields.Many2one('res.partner', string='Tenant', required=True)
+    start_date = fields.Date(string='Start Date', required=True, default=fields.Date.context_today)
+    end_date = fields.Date(string='End Date', required=True)
+    monthly_rent = fields.Float(string='Monthly Rent', required=True)
+    security_deposit = fields.Float(string='Security Deposit', default=0.0)
+    state = fields.Selection([
+        ('draft', 'Draft'),
+        ('active', 'Active'),
+        ('expired', 'Expired'),
+        ('terminated', 'Terminated'),
+    ], string='Status', default='draft', required=True)
+
+    @api.onchange('unit_id')
+    def _onchange_unit_id(self):
+        if self.unit_id:
+            self.monthly_rent = self.unit_id.monthly_rent
+            if self.name == 'New Lease':
+                self.name = f"Lease - {self.unit_id.name}"
+
+    @api.constrains('start_date', 'end_date')
+    def _check_dates(self):
+        for lease in self:
+            if lease.start_date and lease.end_date and lease.end_date <= lease.start_date:
+                raise ValidationError('Lease End Date must be after the Start Date.')
+
+    @api.constrains('monthly_rent', 'security_deposit')
+    def _check_amounts(self):
+        for lease in self:
+            if lease.monthly_rent <= 0:
+                raise ValidationError('Lease monthly rent must be greater than zero.')
+            if lease.security_deposit < 0:
+                raise ValidationError('Security deposit cannot be negative.')
+
+    def action_confirm(self):
+        for lease in self:
+            if lease.unit_id.status == 'maintenance':
+                raise ValidationError('Cannot confirm lease: this unit is currently Under Maintenance.')
+            existing_active = self.search([
+                ('unit_id', '=', lease.unit_id.id),
+                ('state', '=', 'active'),
+                ('id', '!=', lease.id),
+            ])
+            if existing_active:
+                raise ValidationError(f'Unit {lease.unit_id.name} already has an active lease ({existing_active[0].name}).')
+
+            lease.state = 'active'
+            lease.unit_id.write({
+                'status': 'occupied',
+                'tenant_id': lease.tenant_id.id,
+            })
+
+    def action_terminate(self):
+        for lease in self:
+            lease.state = 'terminated'
+            if lease.unit_id.tenant_id == lease.tenant_id:
+                lease.unit_id.write({
+                    'status': 'available',
+                    'tenant_id': False,
+                })
+
+    def action_expire(self):
+        for lease in self:
+            lease.state = 'expired'
+            if lease.unit_id.tenant_id == lease.tenant_id:
+                lease.unit_id.write({
+                    'status': 'available',
+                    'tenant_id': False,
+                })
+
+    def action_draft(self):
+        for lease in self:
+            lease.state = 'draft'
